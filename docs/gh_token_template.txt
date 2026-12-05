@@ -1,0 +1,12 @@
+# LaLaCraft PAT 续期模板（不含真实 Token）
+# 仓库：https://github.com/stevenghost/LaLaCraft
+# 打开后手动选择 Only select repositories → LaLaCraft
+https://github.com/settings/personal-access-tokens/new?name=LaLaCraftPAT&description=LaLaCraft%20repository%20push&target_name=stevenghost&expires_in=90&contents=write&actions=write&workflows=write
+
+# 权限：
+# Contents        Read and write
+# Metadata        Read-only（自动）
+# Actions         Read and write
+# Workflows       Read and write
+
+# 真实 Token 只放在同目录 gh_token.txt，二者都不要提交到 Git。

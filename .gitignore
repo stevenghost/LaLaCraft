@@ -2,3 +2,4 @@ bin/
 obj/
 *.user
 dist/
+gh_token.txt

@@ -118,7 +118,8 @@ using System.Reflection;
 [assembly: AssemblyInformationalVersion("$version")]
 "@ | Set-Content -LiteralPath $assemblyInfo -Encoding UTF8
 
-    $sources = Get-ChildItem -LiteralPath $projectDir -Filter "*.cs" -File |
+    $sources = Get-ChildItem -LiteralPath $projectDir -Filter "*.cs" -File -Recurse |
+        Where-Object { $_.FullName -notmatch '\\dist\\|\\bin\\|\\obj\\' } |
         Select-Object -ExpandProperty FullName
 
     # 崩溃门禁：这些调用已在文档中确认会导致 CLR/原生崩溃或窗口锁死。
@@ -155,10 +156,11 @@ using System.Reflection;
     Copy-Item -LiteralPath (Join-Path $projectDir "LaLaCraft.json") `
         -Destination (Join-Path $distDir "LaLaCraft.json") -Force
 
-    Copy-Item -LiteralPath (Join-Path $projectDir "craft_items.json") `
+    $assetsDir = Join-Path $projectDir "Assets"
+    Copy-Item -LiteralPath (Join-Path $assetsDir "craft_items.json") `
         -Destination (Join-Path $distDir "craft_items.json") -Force
 
-    Copy-Item -LiteralPath (Join-Path $projectDir "shop_items.json") `
+    Copy-Item -LiteralPath (Join-Path $assetsDir "shop_items.json") `
         -Destination (Join-Path $distDir "shop_items.json") -Force
 
     Copy-Item -LiteralPath $expansionDll `
@@ -166,9 +168,9 @@ using System.Reflection;
 
     # 卫月本地插件图标固定从 DLL 同目录的 images\icon.png 读取。
     # 优先使用压缩后的 256 版本；fc_logo.png 可能被图片预览进程占用。
-    $iconSource = Join-Path $projectDir "fc_logo_256.png"
+    $iconSource = Join-Path $assetsDir "fc_logo_256.png"
     if (-not (Test-Path -LiteralPath $iconSource)) {
-        $iconSource = Join-Path $projectDir "fc_logo.png"
+        $iconSource = Join-Path $assetsDir "fc_logo.png"
     }
 
     $distImages = Join-Path $distDir "images"

@@ -1,8 +1,31 @@
 # LaLaCraft
 
+本插件用于在材料充足的情况下自动制作天穹街技巧点收藏品以及辉煌工具
+天穹街每个职业大致需要2500绿材料 5000普通材料X3 辉煌工具每职业需要30 1阶段材料 供参考
+强依赖dailyroutine 在dr自动空岛中能自动在卡住的时候解决卡顿
+代码实现很大程度参考了[MD ICE](https://github.com/LeontopodiumNivale14/Ices-Cosmic-Exploration)和[OmniToolbox](https://www.youshuomni.com/)
+Omni Toolbox 有功能更丰富的天穹街功能 但是我用会崩溃 所以vibe了此插件
+have fun :)
+
 > 构建、安装、卫月 API 和 MCP 调试见 [`../插件开发与调试.md`](../插件开发与调试.md)。
 
 独立卫月插件：根据当前职业读取配置中的产品，通过 Artisan IPC 制作 1 次。
+
+## 目录结构
+
+```text
+Core/        插件入口、控制器、设置、NPC/成就/导航、Windows 通知
+Firmament/   天穹街提交、购物、抽奖、修理
+Brilliant/   辉煌工具主流程、提交、窗口
+Artisan/     Artisan IPC
+Catalog/     产品与购物配置解析
+Windows/     主窗口、模块选择窗口
+Assets/      craft_items.json、shop_items.json、插件图标
+docs/        Token 续期模板等文档
+dist/        构建产物（不提交）
+```
+
+根目录只保留 `LaLaCraft.csproj`、`LaLaCraft.json`、`README.md`、构建/安装脚本和本地 Token 文件。
 
 ## 功能
 
@@ -375,7 +398,7 @@ dist\shop_items.json
 dist\craft_items.json
 ```
 
-源文件是 `craft_items.json`，构建时复制到 `dist`。根对象按职业 ID 分组，每个职业是一个产品数组，因此一个职业可以配置多个产品：
+源文件是 `Assets\craft_items.json`，构建时复制到 `dist`。根对象按职业 ID 分组，每个职业是一个产品数组，因此一个职业可以配置多个产品：
 
 ```json
 {
@@ -417,13 +440,13 @@ dist\craft_items.json
 
 ## 插件图标
 
-插件使用 256×256、约 45 KB 的 [fc_logo_256.png](fc_logo_256.png)。卫月本地插件只从 DLL 同目录读取：
+插件使用 256×256、约 45 KB 的 [Assets/fc_logo_256.png](Assets/fc_logo_256.png)。卫月本地插件只从 DLL 同目录读取：
 
 ```text
 dist\images\icon.png
 ```
 
-构建脚本会优先把 `fc_logo_256.png` 复制成 `dist\images\icon.png`，不需要在 manifest 里配置 `IconUrl`。
+构建脚本会优先把 `Assets\fc_logo_256.png` 复制成 `dist\images\icon.png`，不需要在 manifest 里配置 `IconUrl`。
 
 如果插件列表仍显示旧的默认图标，重载插件或重启卫月后再看；图标缓存不是每次都立即刷新。
 
@@ -493,6 +516,30 @@ dist\images\icon.png
 - 提交前先构建并确认 `dist/LaLaCraft.dll` 可生成。
 - `dist/` 是构建产物，不纳入版本控制。
 - 一次提交只包含本次确认的改动，不做无关格式化或批量重写。
+
+## UI 布局与表格行高
+
+辉煌工具表格最后一行曾被拉高，原因不是表格行本身，而是外层 `Child` 的固定高度大于表格内容高度，剩余高度被最后一行占用。
+
+正确做法：
+
+```csharp
+ImGui.BeginChild("##brilliant-card", new Vector2(430, 100), true);
+```
+
+- `Child` 高度设为表格实际内容高度；
+- 不启用 `ImGuiTableFlags.NoHostExtendY`：当前 ImGui 绑定下会导致整张表不绘制；
+- 不使用固定高度过大的卡片，否则最后一行高度会和其他行不一致；
+- “完成”作为独立最后一列显示，不追加到“素材缺口”文本里。
+
+## PAT 与续期
+
+- `gh_token.txt`：本地真实 PAT，**已加入 `.gitignore`，不得提交或分享**；
+- `docs\gh_token_template.txt`：不含 Token 的续期模板链接；
+- 仓库：`https://github.com/stevenghost/LaLaCraft`；
+- 打开模板后必须手动选择 `Only select repositories` → `LaLaCraft`；
+- 不预设到期提醒；只有实际执行 Git 操作遇到 Token 过期/认证失败时，才使用模板重新生成并替换 `gh_token.txt`；
+- 不要把 Token 写进 README、脚本、源码或任何提交内容。
 
 ## 前置条件
 
