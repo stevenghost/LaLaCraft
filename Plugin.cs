@@ -3,6 +3,7 @@ using Dalamud.Interface.Windowing;
 using Dalamud.IoC;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
+using FFXIVClientStructs.Expansion;
 using System;
 
 namespace LaLaCraft;
@@ -23,6 +24,7 @@ public sealed class Plugin : IDalamudPlugin
     [PluginService] internal static IDataManager DataManager { get; private set; } = null!;
     [PluginService] internal static IFramework Framework { get; private set; } = null!;
     [PluginService] internal static IPluginLog Log { get; private set; } = null!;
+    [PluginService] internal static ISigScanner SigScanner { get; private set; } = null!;
 
     private readonly WindowSystem windowSystem = new("LaLaCraft");
     private readonly ModuleLauncherWindow launcherWindow;
@@ -32,6 +34,13 @@ public sealed class Plugin : IDalamudPlugin
 
     public Plugin()
     {
+        // 初始化 FFXIVClientStructs.Expansion 的签名解析器；
+        // 否则 AgentCollectablesShop.RebuildSubmitItemsQuiet 等地址会一直是 null。
+        ExpansionInterop.Init(SigScanner.SearchBase, out var unresolvedExpansionAddresses);
+        if (unresolvedExpansionAddresses.Count > 0)
+            Log.Warning(
+                $"LaLaCraft: Expansion 未解析地址 {unresolvedExpansionAddresses.Count} 个");
+
         this.controller = new LaLaCraftController(
             PluginInterface,
             ClientState,

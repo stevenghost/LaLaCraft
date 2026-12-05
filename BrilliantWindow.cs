@@ -116,6 +116,30 @@ internal sealed class BrilliantWindow : Window
 
         ImGui.Spacing();
 
+        if (ImGui.Button(
+                this.controller.IsBrilliantFlowRunning ? "停止主流程" : "开始主流程",
+                new Vector2(120, 32)))
+        {
+            this.controller.ToggleBrilliantFlow();
+        }
+
+        ImGui.SameLine();
+        var flowText = this.controller.BrilliantFlowStatus;
+        if (flowText == "主流程空闲")
+            flowText = "第一次 → 第二次 → 第三次 → 最终素材 60";
+        ImGui.TextWrapped(flowText);
+
+        if (!this.controller.IsBrilliantFlowRunning)
+        {
+            if (ImGui.Button("做5次并提交", new Vector2(120, 28)))
+                this.controller.ToggleBrilliantQuickTest(5);
+
+            ImGui.SameLine();
+            ImGui.TextDisabled("仅第二次部件：最多制作 5 个，然后提交最多 5 个");
+        }
+
+        ImGui.Spacing();
+
         var submitId = 0u;
         var submitName = string.Empty;
         var submitStage = 0;
@@ -154,17 +178,17 @@ internal sealed class BrilliantWindow : Window
         ImGui.SameLine();
 
         if (ImGui.Button(
-                this.controller.IsBrilliantSubmitting ? "取消批量" : "提交10个",
+                this.controller.IsBrilliantSubmitting ? "取消批量" : "提交5个",
                 new Vector2(120, 32)))
         {
-            this.controller.ToggleBrilliantSubmission(submitId, submitName, submitStage, 10);
+            this.controller.ToggleBrilliantSubmission(submitId, submitName, submitStage, 5);
         }
 
         ImGui.SameLine();
         ImGui.TextWrapped(
             this.controller.IsBrilliantSubmitting
                 ? this.controller.BrilliantSubmissionStatus
-                : $"单次：{submitName} × 1；批量：× 10");
+                : $"单次：{submitName} × 1；批量：× 5");
     }
 
     private void DrawCompactCard(

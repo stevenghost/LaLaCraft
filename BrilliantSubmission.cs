@@ -2,6 +2,7 @@ using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.Types;
 using Dalamud.Game.Inventory;
 using Dalamud.Plugin.Services;
+using FFXIVClientStructs.Expansion.FFXIV.Client.UI.Agent;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.Game.Control;
 using FFXIVClientStructs.FFXIV.Client.Game.Object;
@@ -305,8 +306,12 @@ internal sealed unsafe class BrilliantSubmission
             var collectables = this.GetAddon("CollectablesShop");
             if (collectables is not null)
             {
-                if (!this.TrySelectCollectablesRow(collectables))
+                if (!this.TryAgentSubmit())
+                {
+                    if (this.PhaseTimedOut(5))
+                        this.Fail($"Agent 未找到可提交的 {this.itemName}");
                     return;
+                }
 
                 return;
             }
@@ -408,7 +413,7 @@ internal sealed unsafe class BrilliantSubmission
         this.SetPhase(
             Phase.WaitShop,
             $"已提交 {this.submittedCount}/{this.maxSubmissions}，继续提交",
-            500);
+            150);
     }
 
     private bool TryConfirmCollectablesExchange()
@@ -428,7 +433,7 @@ internal sealed unsafe class BrilliantSubmission
         }
 
         this.log.Information("LaLaCraft: CollectablesShop 点击交换按钮");
-        this.nextActionAt = DateTime.UtcNow.AddMilliseconds(500);
+        this.nextActionAt = DateTime.UtcNow.AddMilliseconds(250);
         return true;
     }
 
@@ -551,6 +556,68 @@ internal sealed unsafe class BrilliantSubmission
                 this.log.Information($"LaLaCraft: shop[{i}] uint={value.UInt}");
             }
         }
+    }
+
+    private bool TryAgentSubmit()
+    {
+        var agent = AgentCollectablesShop.Instance();
+        if (agent == null || agent->Data == null)
+            return false;
+
+        var data = agent->Data;
+        var index = this.stage switch
+        {
+            1 => 2,
+            2 => 1,
+            3 => 0,
+            _ => -1,
+        };
+        if (index < 0)
+            return false;
+
+        data->SelectedCategoryIndex = 0;
+        data->SelectedItemIndex = (byte)index;
+        this.log.Information(
+            $"LaLaCraft: Agent 选择阶段 {this.stage} 索引 {index}，提交项 {data->SubmitItems.Count}");
+
+        if (data->SubmitItems.Count == 0)
+        {
+            try
+            {
+                agent->RebuildSubmitItemsQuiet();
+            }
+            catch (Exception ex)
+            {
+                this.Fail($"Agent RebuildSubmitItemsQuiet 不可用：{ex.Message}");
+                return true;
+            }
+        }
+
+        if (data->SubmitItems.Count == 0)
+        {
+            this.Fail($"Agent 没有可提交的 {this.itemName}");
+            return true;
+        }
+
+        var values = stackalloc AtkValue[2];
+        values[0].Type = AtkValueType.Int;
+        values[0].Int = 15;
+        values[1].Type = AtkValueType.UInt;
+        values[1].UInt = 0;
+
+        try
+        {
+            agent->HandleEvent(values);
+        }
+        catch (Exception ex)
+        {
+            this.Fail($"Agent HandleEvent 不可用：{ex.Message}");
+            return true;
+        }
+
+        this.collectablesExchangeSent = true;
+        this.SetPhase(Phase.Confirm, "已由 Agent 提交，等待数量变化", 150);
+        return true;
     }
 
     private bool TrySelectCollectablesRow(AtkUnitBase* shop)

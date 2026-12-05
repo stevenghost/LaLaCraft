@@ -24,6 +24,43 @@
 - 主界面显示天穹街振兴票数量；
 - Windows 通知通过任务栏气泡显示，气泡结束后自动隐藏托盘图标，不常驻；
 
+## 辉煌工具商店提交
+
+当前使用 Agent 路径（2026-12-05 第二次部件提交成功后验证）：
+
+1. 启动时 `ExpansionInterop.Init(SigScanner.SearchBase, out _)`；
+2. `AgentCollectablesShop.Instance()->Data`；
+3. 设置分类 0 和对应阶段索引：
+
+```text
+第一次 → 2
+第二次 → 1
+第三次 → 0
+```
+
+4. `RebuildSubmitItemsQuiet()`；
+5. 确认 `SubmitItems.Count > 0`；
+6. `HandleEvent(values[15,0])`；
+7. 等待背包数量减少。
+
+禁止：从可见 List 找固定行号、`SelectItem` 代替提交、`GetItemLabel`、模拟鼠标/键盘输入、`FireCallback(close: true)`。
+
+关键点：`FFXIVClientStructs.Expansion` 必须显式 `ExpansionInterop.Init`，否则 `RebuildSubmitItemsQuiet` 地址为 null，`SubmitItems` 永远为 0。
+
+## 辉煌工具主流程
+
+点击“开始主流程”后按阶段推进，直到最终加工素材达到 60：
+
+1. 检查第一次部件缺口；
+2. 缺口存在时检查第一次素材，不足则提示并停止；
+3. 素材足够则调用 Artisan 制作对应数量；
+4. 制作完成后提交当前阶段全部部件；
+5. 进入第二次部件，重复检测、制作、提交；
+6. 进入第三次部件，重复检测、制作、提交；
+7. 最终素材不足 60 时回到第一阶段继续循环，达到 60 后停止。
+
+每阶段的提交复用“辉煌工具商店提交”的 `CollectablesShop` 路径；最终阶段不会自动执行辉煌工具交易。
+
 ## 提交全部
 
 点击主界面的“提交全部”后，循环执行提交流程，直到背包中当前职业产品数量为 0：

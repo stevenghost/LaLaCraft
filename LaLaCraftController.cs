@@ -40,6 +40,7 @@ internal sealed class LaLaCraftController
     private readonly FirmamentShopping shopping;
     private readonly FirmamentRepair repair;
     private readonly BrilliantSubmission brilliantSubmission;
+    private readonly BrilliantFlow brilliantFlow;
     private readonly PluginSettingsStore settingsStore;
 
     private int selectedShopItemIndex;
@@ -171,6 +172,7 @@ internal sealed class LaLaCraftController
             log);
         this.dataManager = dataManager;
         this.log = log;
+        this.brilliantFlow = new BrilliantFlow(this, this.brilliantSubmission, dataManager, log);
         this.settingsStore = new PluginSettingsStore(pluginInterface, log);
         this.submitSlotThreshold = this.settingsStore.Settings.SubmitSlotThreshold;
         this.shoppingScripThreshold = this.settingsStore.Settings.ShoppingScripThreshold;
@@ -367,6 +369,77 @@ internal sealed class LaLaCraftController
     public bool IsBrilliantSubmitting => this.brilliantSubmission.IsRunning;
 
     public string BrilliantSubmissionStatus => this.brilliantSubmission.Status;
+
+    public bool IsBrilliantFlowRunning => this.brilliantFlow.IsRunning;
+
+    public string BrilliantFlowStatus => this.brilliantFlow.Status;
+
+    public bool IsArtisanBusy => this.artisan.IsBusy() || this.artisan.IsListRunning();
+
+    public void ToggleBrilliantFlow()
+    {
+        if (this.brilliantFlow.IsRunning)
+        {
+            this.brilliantFlow.Cancel();
+            return;
+        }
+
+        if (this.running || this.mainRunning || this.submission.IsRunning ||
+            this.lottery.IsRunning || this.shopping.IsRunning || this.repair.IsRunning ||
+            this.brilliantSubmission.IsRunning)
+        {
+            return;
+        }
+
+        this.StopAutoMove();
+        this.brilliantFlow.Start();
+    }
+
+    public void ToggleBrilliantQuickTest(int maxCrafts)
+    {
+        if (this.brilliantFlow.IsRunning)
+        {
+            this.brilliantFlow.Cancel();
+            return;
+        }
+
+        if (this.running || this.mainRunning || this.submission.IsRunning ||
+            this.lottery.IsRunning || this.shopping.IsRunning || this.repair.IsRunning ||
+            this.brilliantSubmission.IsRunning)
+        {
+            return;
+        }
+
+        this.StopAutoMove();
+        this.brilliantFlow.StartQuickTest(maxCrafts);
+    }
+
+    public bool TryStartBrilliantCraft(ushort recipeId, int amount, out string error)
+    {
+        error = string.Empty;
+        if (recipeId == 0 || amount <= 0)
+        {
+            error = "配方或制作数量无效";
+            return false;
+        }
+
+        if (!this.artisan.IsAvailable)
+        {
+            error = "Artisan 未安装或未启用";
+            return false;
+        }
+
+        if (this.artisan.IsBusy() || this.artisan.IsListRunning())
+        {
+            error = "Artisan 正在运行其他任务";
+            return false;
+        }
+
+        this.artisan.Craft(recipeId, amount);
+        this.log.Information(
+            $"LaLaCraft: 辉煌工具主流程请求制作 recipe={recipeId} x{amount}");
+        return true;
+    }
 
     public void ToggleBrilliantSubmission(uint itemId, string itemName, int stage, int batchCount = 1)
     {
@@ -1567,6 +1640,14 @@ internal sealed class LaLaCraftController
             this.StopAutoMove();
             this.StationaryText = "静止计时：修理中";
             this.repair.Tick();
+            return;
+        }
+
+        if (this.brilliantFlow.IsRunning)
+        {
+            this.StopAutoMove();
+            this.StationaryText = "静止计时：辉煌工具主流程";
+            this.brilliantFlow.Tick();
             return;
         }
 

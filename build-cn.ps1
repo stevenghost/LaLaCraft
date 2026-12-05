@@ -97,6 +97,12 @@ try {
         Where-Object { $native -notcontains $_.Name } |
         ForEach-Object { '-r:"' + $_.FullName + '"' }
 
+    $expansionDll = Join-Path $env:APPDATA "XIVLauncherCN\installedPlugins\DailyRoutines\2.3.0.1\FFXIVClientStructs.Expansion.dll"
+    if (-not (Test-Path -LiteralPath $expansionDll)) {
+        throw "缺少 FFXIVClientStructs.Expansion.dll: $expansionDll"
+    }
+    $refs += '-r:"' + $expansionDll + '"'
+
     $rsp = Join-Path $tmp "refs.rsp"
     $refs | Set-Content -LiteralPath $rsp -Encoding UTF8
 
@@ -138,6 +144,9 @@ using System.Reflection;
 
     Copy-Item -LiteralPath (Join-Path $projectDir "shop_items.json") `
         -Destination (Join-Path $distDir "shop_items.json") -Force
+
+    Copy-Item -LiteralPath $expansionDll `
+        -Destination (Join-Path $distDir "FFXIVClientStructs.Expansion.dll") -Force
 
     # 卫月本地插件图标固定从 DLL 同目录的 images\icon.png 读取。
     # 优先使用压缩后的 256 版本；fc_logo.png 可能被图片预览进程占用。
