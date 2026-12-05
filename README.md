@@ -1,9 +1,13 @@
+<p align="center">
+  <img src="Assets/fc_logo_256.png" width="180" height="180" alt="LaLaCraft">
+</p>
+
 # LaLaCraft
 
 本插件用于在材料充足的情况下自动制作天穹街技巧点收藏品以及辉煌工具
 天穹街每个职业大致需要2500绿材料 5000普通材料X3 辉煌工具每职业需要30 1阶段材料 供参考
 强依赖dailyroutine 在dr自动空岛中能自动在卡住的时候解决卡顿
-代码实现很大程度参考了[MD ICE](https://github.com/LeontopodiumNivale14/Ices-Cosmic-Exploration)和[OmniToolbox](https://www.youshuomni.com/)
+代码实现很大程度参考了[Ices-Cosmic-Exploration](https://github.com/LeontopodiumNivale14/Ices-Cosmic-Exploration)和[OmniToolbox](https://www.youshuomni.com/)
 Omni Toolbox 有功能更丰富的天穹街功能 但是我用会崩溃 所以vibe了此插件
 have fun :)
 
