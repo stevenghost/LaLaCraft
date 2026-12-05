@@ -4,16 +4,22 @@
 
 # LaLaCraft
 
-本插件用于在材料充足的情况下自动制作天穹街技巧点收藏品以及辉煌工具
-天穹街每个职业大致需要2500绿材料 5000普通材料X3 辉煌工具每职业需要30 1阶段材料 供参考
-强依赖dailyroutine 在dr自动空岛中能自动在卡住的时候解决卡顿
-代码实现很大程度参考了[Ices-Cosmic-Exploration](https://github.com/LeontopodiumNivale14/Ices-Cosmic-Exploration)和[OmniToolbox](https://www.youshuomni.com/)
-Omni Toolbox 有功能更丰富的天穹街功能 但是我用会崩溃 所以vibe了此插件
-have fun :)
+## 第三方插件源
+
+在卫月 `设置 → 实验性 → 自定义插件仓库` 添加：
+
+```text
+https://raw.githubusercontent.com/stevenghost/LaLaCraft/main/pluginmaster.json
+```
+
+本插件用于在材料充足的情况下自动制作天穹街技巧点收藏品以及辉煌工具  
+天穹街每个职业大致需要2500绿材料 5000普通材料X3 辉煌工具每职业需要30 1阶段材料 供参考  
+强依赖dailyroutine 在dr自动空岛中能自动在卡住的时候解决卡顿  
+代码实现很大程度参考了[Ices-Cosmic-Exploration](https://github.com/LeontopodiumNivale14/Ices-Cosmic-Exploration)和[OmniToolbox](https://www.youshuomni.com/)  
+Omni Toolbox 有功能更丰富的天穹街功能 但是我用会崩溃 所以vibe了此插件  
+have fun :)  
 
 > 构建、安装、卫月 API 和 MCP 调试见 [`../插件开发与调试.md`](../插件开发与调试.md)。
-
-独立卫月插件：根据当前职业读取配置中的产品，通过 Artisan IPC 制作 1 次。
 
 ## 目录结构
 
@@ -29,7 +35,7 @@ docs/        Token 续期模板等文档
 dist/        构建产物（不提交）
 ```
 
-根目录只保留 `LaLaCraft.csproj`、`LaLaCraft.json`、`README.md`、构建/安装脚本和本地 Token 文件。
+根目录只保留 `LaLaCraft.csproj`、`LaLaCraft.json`、`pluginmaster.json`、`README.md`、构建/安装脚本和本地 Token 文件。
 
 ## 功能
 

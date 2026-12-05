@@ -1,0 +1,23 @@
+[
+  {
+    "Name": "LaLaCraft",
+    "InternalName": "LaLaCraft",
+    "AssemblyVersion": "1.0.0.0",
+    "Author": "stera",
+    "Punchline": "天穹街技巧点制作、辉煌工具制作",
+    "Description": "LaLaCraft：根据当前职业读取 craft_items.json 中的产品配置，通过 Artisan IPC 制作选中产品。“购物测试”通过 shop_items.json 配置物品、分类和价格，找艾妮后按分类选择并购买 1 个。主流程循环：制作 9999 个，实时显示当前产品数量和剩余背包格，剩余空格不高于可设置阈值（默认 5）时停止 Artisan，逐个提交背包中的当前产品，每次提交后先检查购物阈值，再检测 HWDSupply 好运票；抽奖次数 >= 配置阈值时进入抽奖，每张扣 1，循环到 0 后结束；购物和抽奖后按背包产品数量决定继续提交或制作。“停止主流程”在抽奖/提交时立即取消，在 Artisan 制作时等待再完成 1 个后停止。抽奖次数以收藏品提交界面 HWDSupply 为准并拒绝振兴票。静止计时只在地图“天上福地云冠群岛”启用，90 秒无位移时通过 vnavmesh 公开 IPC 随机移动约 10，最多 5 次 5 秒重试，5 次后仍超时才发 Windows 通知；移动测试无视地图限制，再次点击停止并显示距离。/llc 打开主界面；普通停止只停止本插件跟踪，不中断 Artisan。",
+    "ApplicableVersion": "any",
+    "Tags": [
+      "crafting",
+      "firmament",
+      "artisan"
+    ],
+    "IsTestingExclusive": false,
+    "AcceptsFeedback": true,
+    "DalamudApiLevel": 15,
+    "RepoUrl": "https://github.com/stevenghost/LaLaCraft",
+    "IconUrl": "https://raw.githubusercontent.com/stevenghost/LaLaCraft/main/Assets/fc_logo_256.png",
+    "DownloadLinkInstall": "https://github.com/stevenghost/LaLaCraft/releases/download/v1.0.0/LaLaCraft-1.0.0.zip",
+    "DownloadLinkUpdate": "https://github.com/stevenghost/LaLaCraft/releases/download/v1.0.0/LaLaCraft-1.0.0.zip"
+  }
+]
