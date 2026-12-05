@@ -41,9 +41,17 @@ internal sealed unsafe class BrilliantSubmission
     private DateTime flowStartedAt;
     private bool vnavStarted;
     private uint itemId;
+    private uint jobId;
     private string itemName = string.Empty;
     private int itemCountBefore;
     private int stage;
+    private uint firstMaterialId;
+    private uint secondMaterialId;
+    private uint thirdMaterialId;
+    private uint finalMaterialId;
+    private int secondMaterialBefore;
+    private int thirdMaterialBefore;
+    private int finalMaterialBefore;
     private int maxSubmissions = 1;
     private int submittedCount;
     private DateTime batchStartedAt;
@@ -80,9 +88,20 @@ internal sealed unsafe class BrilliantSubmission
 
     public bool Succeeded { get; private set; }
 
+    public int SubmittedStage { get; private set; }
+
     public string Status { get; private set; }
 
-    public void Start(uint targetItemId, string targetItemName, int targetStage, uint jobId, int batchCount = 1)
+    public void Start(
+        uint targetItemId,
+        string targetItemName,
+        int targetStage,
+        uint jobId,
+        int batchCount = 1,
+        uint firstMaterial = 0,
+        uint secondMaterial = 0,
+        uint thirdMaterial = 0,
+        uint finalMaterial = 0)
     {
         if (jobId is < 8 or > 15)
         {
@@ -91,16 +110,26 @@ internal sealed unsafe class BrilliantSubmission
         }
 
         this.itemId = targetItemId;
+        this.jobId = jobId;
         this.itemName = targetItemName;
         this.stage = targetStage;
+        this.firstMaterialId = firstMaterial;
+        this.secondMaterialId = secondMaterial;
+        this.thirdMaterialId = thirdMaterial;
+        this.finalMaterialId = finalMaterial;
+        this.secondMaterialBefore = this.CountItem(secondMaterial);
+        this.thirdMaterialBefore = this.CountItem(thirdMaterial);
+        this.finalMaterialBefore = this.CountItem(finalMaterial);
+        this.SubmittedStage = 0;
         this.maxSubmissions = Math.Max(1, batchCount);
         this.submittedCount = 0;
         this.batchStartedAt = DateTime.UtcNow;
         this.itemCountBefore = this.CountItem(targetItemId);
         if (this.itemCountBefore <= 0)
         {
-            this.Fail($"背包没有 {targetItemName}");
-            return;
+            // 顶行模式不按目标物品名称/数量拦截；实际以 Agent 顶行为准。
+            this.log.Information(
+                $"LaLaCraft: 目标 {targetItemName} 当前为 0，改由 Agent 顶行决定");
         }
 
         this.npc = null;
@@ -137,7 +166,7 @@ internal sealed unsafe class BrilliantSubmission
         if (!this.IsRunning)
             return;
 
-        if (DateTime.UtcNow - this.flowStartedAt > TimeSpan.FromSeconds(60))
+        if (DateTime.UtcNow - this.flowStartedAt > TimeSpan.FromSeconds(90))
         {
             this.Fail("提交测试总超时");
             return;
@@ -318,7 +347,7 @@ internal sealed unsafe class BrilliantSubmission
             {
                 if (!this.TryAgentSubmit())
                 {
-                    if (this.PhaseTimedOut(5))
+                    if (this.PhaseTimedOut(10))
                         this.Fail($"Agent 未找到可提交的 {this.itemName}");
                     return;
                 }
@@ -391,7 +420,7 @@ internal sealed unsafe class BrilliantSubmission
         if (this.agentSubmitIssued)
         {
             // Agent 事件只注入一次；重复注入会锁住交换窗口。
-            if (this.PhaseTimedOut(3))
+            if (this.PhaseTimedOut(20))
                 this.Fail("Agent 提交未生效，已停止并关闭窗口");
             else
                 this.nextActionAt = DateTime.UtcNow.AddMilliseconds(200);
@@ -410,7 +439,7 @@ internal sealed unsafe class BrilliantSubmission
             return;
         }
 
-        if (this.PhaseTimedOut(15))
+        if (this.PhaseTimedOut(20))
             this.Fail("提交确认超时");
         else
             this.nextActionAt = DateTime.UtcNow.AddMilliseconds(200);
@@ -419,6 +448,7 @@ internal sealed unsafe class BrilliantSubmission
     private void CompleteSubmission()
     {
         var currentCount = this.CountItem(this.itemId);
+        this.SubmittedStage = this.DetectSubmittedStage();
         this.submittedCount++;
         if (this.submittedCount >= this.maxSubmissions || currentCount <= 0)
         {
@@ -427,6 +457,9 @@ internal sealed unsafe class BrilliantSubmission
         }
 
         this.itemCountBefore = currentCount;
+        this.secondMaterialBefore = this.CountItem(this.secondMaterialId);
+        this.thirdMaterialBefore = this.CountItem(this.thirdMaterialId);
+        this.finalMaterialBefore = this.CountItem(this.finalMaterialId);
         this.collectablesRowIndex = -1;
         this.collectablesExchangeSent = false;
         this.exchangeRetryCount = 0;
@@ -435,6 +468,18 @@ internal sealed unsafe class BrilliantSubmission
             Phase.WaitShop,
             $"已提交 {this.submittedCount}/{this.maxSubmissions}，继续提交",
             150);
+    }
+
+    private int DetectSubmittedStage()
+    {
+        // 默认兑换倍率为 2：提交 n 次部件，会让下一阶段素材增加 2 个。
+        if (this.CountItem(this.secondMaterialId) - this.secondMaterialBefore >= 2)
+            return 1;
+        if (this.CountItem(this.thirdMaterialId) - this.thirdMaterialBefore >= 2)
+            return 2;
+        if (this.CountItem(this.finalMaterialId) - this.finalMaterialBefore >= 2)
+            return 3;
+        return 0;
     }
 
     private bool TryConfirmCollectablesExchange()
@@ -586,34 +631,57 @@ internal sealed unsafe class BrilliantSubmission
             return false;
 
         var data = agent->Data;
-        ref var category = ref data->Categories[0];
+        var categoryIndex = this.jobId is >= 8 and <= 15
+            ? (int)(this.jobId - 8)
+            : 0;
+        if (categoryIndex >= data->Categories.Length)
+        {
+            this.Fail($"当前职业 {this.jobId} 没有对应分类");
+            return true;
+        }
+
+        ref var category = ref data->Categories[categoryIndex];
+        this.log.Information(
+            $"LaLaCraft: 当前职业 {this.jobId}，使用 Agent 分类 {categoryIndex}");
         if (category.ItemCount <= 0)
         {
             this.Fail("Agent 分类没有可提交物品");
             return true;
         }
 
-        // 只选择列表最顶上一行，不再按物品 ID 匹配。
-        const int index = 0;
-        data->SelectedCategoryIndex = 0;
-        data->SelectedItemIndex = (byte)index;
-
-        // 主流程和测试都按实际顶行物品计数，避免阶段物品与顶行不一致时确认失败。
-        if (!this.agentSubmitIssued)
+        // 可见列表顶行来自 DR 排序；这里选择第一个实际有库存的物品行。
+        var index = -1;
+        for (var i = 0; i < category.ItemCount; i++)
         {
-            var topAgentId = category.Items[0].ItemID;
-            var topItemId = topAgentId >= 500000 ? topAgentId - 500000 : topAgentId;
-            if (topItemId > 0 && topItemId != this.itemId)
+            var itemId = category.Items[i].ItemID;
+            var actualItemId = itemId >= 500000 ? itemId - 500000 : itemId;
+            this.log.Information(
+                $"LaLaCraft: Agent 分类行 {i} ItemID={itemId}，背包 {this.CountItem(actualItemId)}");
+            if (this.CountItem(actualItemId) > 0)
             {
-                this.itemId = topItemId;
-                this.itemCountBefore = this.CountItem(topItemId);
-                this.log.Information(
-                    $"LaLaCraft: 顶行物品改为 {topItemId}，背包 {this.itemCountBefore} 个");
+                index = i;
+                break;
             }
         }
 
-        this.log.Information(
-            $"LaLaCraft: Agent 选择列表顶行索引 {index}，提交项 {data->SubmitItems.Count}");
+        if (index < 0)
+        {
+            this.Fail("列表中没有有库存的部件");
+            return true;
+        }
+
+        data->SelectedCategoryIndex = (byte)categoryIndex;
+        data->SelectedItemIndex = (byte)index;
+
+        var topAgentId = category.Items[index].ItemID;
+        var topItemId = topAgentId >= 500000 ? topAgentId - 500000 : topAgentId;
+        if (topItemId > 0)
+        {
+            this.itemId = topItemId;
+            this.itemCountBefore = this.CountItem(topItemId);
+            this.log.Information(
+                $"LaLaCraft: 顶行可用物品 {topItemId}，索引 {index}，背包 {this.itemCountBefore} 个");
+        }
 
         if (data->SubmitItems.Count == 0)
         {
@@ -692,7 +760,10 @@ internal sealed unsafe class BrilliantSubmission
         this.IsRunning = false;
         this.phase = Phase.Done;
         this.Succeeded = true;
-        this.Status = $"已提交 {this.submittedCount} 个 {this.itemName}";
+        var detected = this.SubmittedStage > 0
+            ? $"，检测为第{this.SubmittedStage}次部件"
+            : string.Empty;
+        this.Status = $"已提交 {this.submittedCount} 个 {this.itemName}{detected}";
         this.log.Information(
             $"LaLaCraft: {this.Status}，批量耗时 {(DateTime.UtcNow - this.batchStartedAt).TotalSeconds:F1} 秒");
     }
@@ -705,6 +776,10 @@ internal sealed unsafe class BrilliantSubmission
         this.Succeeded = false;
         this.Status = status;
         this.log.Warning($"LaLaCraft: 辉煌工具提交失败：{status}");
+        WindowsNotification.TryShow(
+            "LaLaCraft 辉煌工具提交失败",
+            status,
+            out _);
         CloseAddon(this.GetAddon("CollectablesShop"));
         CloseAddon(this.GetAddon("SelectYesno"));
     }

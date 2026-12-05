@@ -12,7 +12,7 @@ internal sealed class BrilliantFlow
 {
     private const int FinalMaterialTarget = 60;
     private const int MaterialPerComponent = 2;
-    private const int MaxCraftMinutes = 10;
+    private const int MaxCraftMinutes = 5;
 
     private enum Phase
     {
@@ -35,9 +35,12 @@ internal sealed class BrilliantFlow
     private int stage;
     private int craftBaseline;
     private int craftTarget;
+    private int lastCraftCount;
     private int submitCount;
     private bool quickMode;
     private int quickMaxCrafts;
+    private bool cancelPending;
+    private bool preSubmitMode;
     private BrilliantItems? items;
     private uint jobId;
 
@@ -76,8 +79,41 @@ internal sealed class BrilliantFlow
             return;
         }
 
-        this.stage = 1;
+        this.preSubmitMode = false;
         this.quickMode = false;
+        this.stage = 1;
+        this.cancelPending = false;
+
+        var c1 = Count(this.items.FirstComponentId);
+        var c2 = Count(this.items.SecondComponentId);
+        var c3 = Count(this.items.ThirdComponentId);
+        var total = c1 + c2 + c3;
+        if (total > 0)
+        {
+            var (itemId, itemName, stage) = c1 > 0
+                ? (this.items.FirstComponentId, "第一次加工部件", 1)
+                : c2 > 0
+                    ? (this.items.SecondComponentId, "第二次加工部件", 2)
+                    : (this.items.ThirdComponentId, "第三次加工部件", 3);
+
+            this.preSubmitMode = true;
+            this.submission.Start(
+                itemId,
+                itemName,
+                stage,
+                this.jobId,
+                total,
+                this.items.FirstMaterialId,
+                this.items.SecondMaterialId,
+                this.items.ThirdMaterialId,
+                this.items.FinalMaterialId);
+            this.phase = Phase.Submitting;
+            this.nextActionAt = DateTime.UtcNow.AddMilliseconds(150);
+            this.Status = $"启动前先提交现有部件：第一次 {c1} / 第二次 {c2} / 第三次 {c3}";
+            this.log.Information($"LaLaCraft: {this.Status}");
+            return;
+        }
+
         this.phase = Phase.CheckStage;
         this.nextActionAt = DateTime.UtcNow;
         this.Status = "主流程启动，检查第一次部件";
@@ -105,6 +141,8 @@ internal sealed class BrilliantFlow
 
         this.quickMode = true;
         this.quickMaxCrafts = Math.Max(1, maxCrafts);
+        this.cancelPending = false;
+        this.preSubmitMode = false;
         this.stage = 3;
         this.phase = Phase.CheckStage;
         this.nextActionAt = DateTime.UtcNow;
@@ -117,13 +155,42 @@ internal sealed class BrilliantFlow
         if (this.submission.IsRunning)
             this.submission.Cancel();
 
+        // 制作中不打断 Artisan：等它空闲后再真正停止。
+        if (this.phase == Phase.Crafting && this.controller.IsArtisanBusy)
+        {
+            this.cancelPending = true;
+            this.Status = "等待 Artisan 完成当前制作后停止";
+            this.nextActionAt = DateTime.UtcNow.AddMilliseconds(300);
+            return;
+        }
+
+        this.cancelPending = false;
         this.phase = Phase.Idle;
         this.Status = "主流程已取消";
     }
 
     public void Tick()
     {
-        if (!this.IsRunning || DateTime.UtcNow < this.nextActionAt)
+        if (!this.IsRunning)
+            return;
+
+        if (this.cancelPending)
+        {
+            if (this.controller.IsArtisanBusy)
+            {
+                this.Status = "等待 Artisan 完成当前制作后停止";
+                this.nextActionAt = DateTime.UtcNow.AddMilliseconds(300);
+                return;
+            }
+
+            this.cancelPending = false;
+            this.phase = Phase.Idle;
+            this.Status = "主流程已停止（Artisan 已完成）";
+            this.log.Information("LaLaCraft: 辉煌工具主流程停止，Artisan 已完成当前制作");
+            return;
+        }
+
+        if (DateTime.UtcNow < this.nextActionAt)
             return;
 
         switch (this.phase)
@@ -164,6 +231,10 @@ internal sealed class BrilliantFlow
             this.phase = Phase.Done;
             this.Status = $"主流程完成：最终素材 {mf}/{FinalMaterialTarget}";
             this.log.Information($"LaLaCraft: {this.Status}");
+            WindowsNotification.TryShow(
+                "LaLaCraft 辉煌工具完成",
+                $"{this.controller.CurrentJobName} 最终素材已达到 {mf}/{FinalMaterialTarget}",
+                out _);
             return;
         }
 
@@ -239,6 +310,7 @@ internal sealed class BrilliantFlow
 
         this.craftBaseline = Count(componentId);
         this.craftTarget = this.craftBaseline + need;
+        this.lastCraftCount = this.craftBaseline;
         this.phase = Phase.Crafting;
         this.phaseStartedAt = DateTime.UtcNow;
         this.nextActionAt = DateTime.UtcNow.AddMilliseconds(500);
@@ -274,6 +346,7 @@ internal sealed class BrilliantFlow
 
         this.craftBaseline = Count(this.items.ThirdComponentId);
         this.craftTarget = this.craftBaseline + craftCount;
+        this.lastCraftCount = this.craftBaseline;
         this.phase = Phase.Crafting;
         this.phaseStartedAt = DateTime.UtcNow;
         this.nextActionAt = DateTime.UtcNow.AddMilliseconds(500);
@@ -303,6 +376,12 @@ internal sealed class BrilliantFlow
             _ => 0u,
         };
         var current = Count(componentId);
+        if (current > this.lastCraftCount)
+        {
+            this.lastCraftCount = current;
+            this.phaseStartedAt = DateTime.UtcNow;
+        }
+
         var busy = this.controller.IsArtisanBusy;
         this.Status =
             $"第{StageName(this.stage)}次制作中：{current}/{this.craftTarget}，Artisan {(busy ? "忙碌" : "空闲")}";
@@ -322,7 +401,7 @@ internal sealed class BrilliantFlow
 
         if (DateTime.UtcNow - this.phaseStartedAt > TimeSpan.FromMinutes(MaxCraftMinutes))
         {
-            this.Fail($"第{StageName(this.stage)}次制作超时");
+            this.Fail($"第{StageName(this.stage)}次制作连续 {MaxCraftMinutes} 分钟没有新成品");
             return;
         }
 
@@ -363,7 +442,16 @@ internal sealed class BrilliantFlow
         if (this.quickMode)
             this.submitCount = Math.Min(this.submitCount, this.quickMaxCrafts);
 
-        this.submission.Start(itemId, itemName, this.stage, this.jobId, this.submitCount);
+        this.submission.Start(
+            itemId,
+            itemName,
+            this.stage,
+            this.jobId,
+            this.submitCount,
+            this.items.FirstMaterialId,
+            this.items.SecondMaterialId,
+            this.items.ThirdMaterialId,
+            this.items.FinalMaterialId);
         this.phase = Phase.Submitting;
         this.phaseStartedAt = DateTime.UtcNow;
         this.nextActionAt = DateTime.UtcNow.AddMilliseconds(150);
@@ -378,19 +466,41 @@ internal sealed class BrilliantFlow
             return;
         }
 
-        if (this.quickMode)
+        if (this.preSubmitMode)
         {
-            this.phase = Phase.Done;
-            this.Status =
-                $"测试完成：制作 {this.craftTarget - this.craftBaseline} 个，提交 {this.submitCount} 个";
+            this.preSubmitMode = false;
+            this.stage = 1;
+            this.phase = Phase.CheckStage;
+            this.nextActionAt = DateTime.UtcNow;
+            this.Status = "现有部件提交完成，从头开始主流程";
             this.log.Information($"LaLaCraft: {this.Status}");
             return;
         }
 
+        if (this.quickMode)
+        {
+            this.phase = Phase.Done;
+            var detected = this.submission.SubmittedStage > 0
+                ? $"，检测为第{this.submission.SubmittedStage}次部件"
+                : string.Empty;
+            this.Status =
+                $"测试完成：制作 {this.craftTarget - this.craftBaseline} 个，提交 {this.submitCount} 个{detected}";
+            this.log.Information($"LaLaCraft: {this.Status}");
+            return;
+        }
+
+        var submittedStage = this.submission.SubmittedStage;
+        if (submittedStage > 0)
+            this.log.Information(
+                $"LaLaCraft: 本次实际检测为第{submittedStage}次部件");
+
+        // 主流程严格按第一次 → 第二次 → 第三次推进，不按检测结果跳跃。
         this.stage++;
         this.phase = Phase.CheckStage;
         this.nextActionAt = DateTime.UtcNow;
-        this.Status = $"第{StageName(this.stage - 1)}次提交完成，检查下一阶段";
+        this.Status = submittedStage > 0
+            ? $"第{StageName(this.stage - 1)}阶段提交完成（检测到第{StageName(submittedStage)}次部件），检查下一阶段"
+            : $"第{StageName(this.stage - 1)}阶段提交完成，检查下一阶段";
     }
 
     private Plan BuildPlan()
@@ -502,9 +612,17 @@ internal sealed class BrilliantFlow
 
     private void Fail(string status)
     {
+        var fromSubmission = this.phase == Phase.Submitting;
         this.phase = Phase.Failed;
         this.Status = status;
         this.log.Warning($"LaLaCraft: 辉煌工具主流程停止：{status}");
+        if (!fromSubmission)
+        {
+            WindowsNotification.TryShow(
+                "LaLaCraft 辉煌工具主流程失败",
+                status,
+                out _);
+        }
     }
 
     private readonly record struct Plan(int NeedC1, int NeedC2, int NeedC3);

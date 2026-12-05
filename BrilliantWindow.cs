@@ -12,7 +12,6 @@ internal sealed class BrilliantWindow : Window
 {
     private const int FinalMaterialTarget = 60;
     private const int MaterialPerComponent = 2;
-    private const int FirstMaterialScripCost = 25;
 
     private readonly LaLaCraftController controller;
     private readonly IDataManager dataManager;
@@ -45,25 +44,6 @@ internal sealed class BrilliantWindow : Window
         }
 
         ImGui.TextUnformatted($"辉煌工具 · {this.controller.CurrentJobName}");
-        ImGui.TextDisabled("兑换倍率按收藏价值计算");
-
-        ImGui.SetNextItemWidth(42);
-        if (ImGui.InputInt("##brilliant-rate-1", ref this.firstRate))
-            this.firstRate = Math.Clamp(this.firstRate, 1, 2);
-        ImGui.SameLine();
-        ImGui.TextDisabled("/");
-        ImGui.SameLine();
-        ImGui.SetNextItemWidth(42);
-        if (ImGui.InputInt("##brilliant-rate-2", ref this.secondRate))
-            this.secondRate = Math.Clamp(this.secondRate, 1, 2);
-        ImGui.SameLine();
-        ImGui.TextDisabled("/");
-        ImGui.SameLine();
-        ImGui.SetNextItemWidth(42);
-        if (ImGui.InputInt("##brilliant-rate-3", ref this.thirdRate))
-            this.thirdRate = Math.Clamp(this.thirdRate, 1, 2);
-        ImGui.SameLine();
-        ImGui.TextDisabled("第一/第二/第三次倍率");
 
         ImGui.Spacing();
 
@@ -89,10 +69,6 @@ internal sealed class BrilliantWindow : Window
         var needM2 = Math.Max(0, needC2 * MaterialPerComponent - m2);
         var needC1 = Math.Max(0, CeilDiv(needM2, this.firstRate) - c1);
         var needM1 = Math.Max(0, needC1 - m1);
-        var needScrips = needM1 * FirstMaterialScripCost;
-        var secondMaterialTarget = needC2 * MaterialPerComponent;
-        var availableSecondMaterials = m2 + ((m1 + c1) * this.firstRate);
-        var secondMaterialGap = Math.Max(0, secondMaterialTarget - availableSecondMaterials);
 
         this.DrawCompactCard(
             m1,
@@ -108,11 +84,7 @@ internal sealed class BrilliantWindow : Window
             needM3,
             needM2,
             needM1,
-            needFinal,
-            secondMaterialTarget,
-            availableSecondMaterials,
-            secondMaterialGap,
-            needScrips);
+            needFinal);
 
         ImGui.Spacing();
 
@@ -123,46 +95,14 @@ internal sealed class BrilliantWindow : Window
             this.controller.ToggleBrilliantFlow();
         }
 
-        ImGui.SameLine();
+        ImGui.Spacing();
+
         var flowText = this.controller.BrilliantFlowStatus;
         if (flowText == "主流程空闲")
             flowText = "第一次 → 第二次 → 第三次 → 最终素材 60";
+        ImGui.PushTextWrapPos(ImGui.GetCursorPosX() + 430);
         ImGui.TextWrapped(flowText);
-
-        ImGui.Spacing();
-
-        var topComponentId = items.ThirdComponentId;
-        const string topComponentName = "第三次加工部件";
-        const int topComponentStage = 3;
-
-        if (ImGui.Button(
-                this.controller.IsBrilliantSubmitting ? "取消测试" : "提交1次测试",
-                new Vector2(130, 32)))
-        {
-            this.controller.ToggleBrilliantSubmission(
-                topComponentId,
-                topComponentName,
-                topComponentStage,
-                1);
-        }
-
-        ImGui.SameLine();
-        if (ImGui.Button(
-                this.controller.IsBrilliantSubmitting ? "取消批量" : "提交5次",
-                new Vector2(130, 32)))
-        {
-            this.controller.ToggleBrilliantSubmission(
-                topComponentId,
-                topComponentName,
-                topComponentStage,
-                5);
-        }
-
-        ImGui.SameLine();
-        ImGui.TextWrapped(
-            this.controller.IsBrilliantSubmitting
-                ? this.controller.BrilliantSubmissionStatus
-                : "只提交列表最顶上一行");
+        ImGui.PopTextWrapPos();
     }
 
     private void DrawCompactCard(
@@ -179,17 +119,13 @@ internal sealed class BrilliantWindow : Window
         int needM3,
         int needM2,
         int needM1,
-        int needFinal,
-        int secondMaterialTarget,
-        int availableSecondMaterials,
-        int secondMaterialGap,
-        int needScrips)
+        int needFinal)
     {
-        ImGui.BeginChild("##brilliant-card", new Vector2(520, 196), true);
+        ImGui.BeginChild("##brilliant-card", new Vector2(430, 100), true);
 
         if (ImGui.BeginTable(
                 "##brilliant-table",
-                5,
+                6,
                 ImGuiTableFlags.RowBg | ImGuiTableFlags.BordersInnerH))
         {
             ImGui.TableSetupColumn("阶段", ImGuiTableColumnFlags.WidthFixed, 64);
@@ -197,20 +133,16 @@ internal sealed class BrilliantWindow : Window
             ImGui.TableSetupColumn("部件", ImGuiTableColumnFlags.WidthFixed, 60);
             ImGui.TableSetupColumn("还需部件", ImGuiTableColumnFlags.WidthFixed, 80);
             ImGui.TableSetupColumn("素材缺口", ImGuiTableColumnFlags.WidthStretch);
+            ImGui.TableSetupColumn("完成", ImGuiTableColumnFlags.WidthFixed, 34);
             ImGui.TableHeadersRow();
 
-            DrawRow("最终", $"{mf} / {FinalMaterialTarget}", "-", "-", needFinal.ToString());
-            DrawRow("第三次", m3.ToString(), c3.ToString(), needC3.ToString(), needM3.ToString());
-            DrawRow("第二次", m2.ToString(), c2.ToString(), needC2.ToString(), needM2.ToString());
-            DrawRow("第一次", m1.ToString(), c1.ToString(), needC1.ToString(), needM1.ToString());
+            DrawRow("最终", $"{mf} / {FinalMaterialTarget}", "-", "-", needFinal.ToString(), needFinal == 0);
+            DrawRow("第三次", m3.ToString(), c3.ToString(), needC3.ToString(), needM3.ToString(), needC3 == 0);
+            DrawRow("第二次", m2.ToString(), c2.ToString(), needC2.ToString(), needM2.ToString(), needC2 == 0);
+            DrawRow("第一次", m1.ToString(), c1.ToString(), needC1.ToString(), needM1.ToString(), needC1 == 0);
 
             ImGui.EndTable();
         }
-
-        ImGui.Separator();
-        ImGui.TextUnformatted(
-            $"第二次素材：目标 {secondMaterialTarget}，现有/可转化 {availableSecondMaterials}，缺口 {secondMaterialGap}");
-        ImGui.TextUnformatted($"第一次素材折算：{needM1} 个 / 约 {needScrips} 巧手紫票");
 
         ImGui.EndChild();
     }
@@ -220,7 +152,8 @@ internal sealed class BrilliantWindow : Window
         string material,
         string component,
         string needComponents,
-        string needMaterials)
+        string needMaterials,
+        bool complete)
     {
         ImGui.TableNextRow();
         ImGui.TableNextColumn();
@@ -233,6 +166,9 @@ internal sealed class BrilliantWindow : Window
         ImGui.TextUnformatted(needComponents);
         ImGui.TableNextColumn();
         ImGui.TextUnformatted(needMaterials);
+        ImGui.TableNextColumn();
+        if (complete)
+            ImGui.TextUnformatted("✓");
     }
 
     private int Count(uint itemId) => itemId == 0 ? 0 : this.controller.CountItemInBags(itemId);

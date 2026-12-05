@@ -14,6 +14,8 @@ namespace LaLaCraft;
 internal sealed class LaLaCraftController
 {
     private const int MaxCraftMinutes = 10;
+    private const int MinFreeInventorySlots = 3;
+    private const ushort RepairConditionThreshold = 15000;
 
     private const float StationaryThreshold = 5f;
     private const long StationaryNotifySeconds = 10;
@@ -69,6 +71,7 @@ internal sealed class LaLaCraftController
     private bool lotteryDiscardHandled;
     private bool mainHasSubmitted;
     private bool mainStopPending;
+    private bool mainRepairAttempted;
     private int submitSlotThreshold = 5;
     private int shoppingScripThreshold;
     private int lotteryTriggerThreshold = 1;
@@ -441,7 +444,15 @@ internal sealed class LaLaCraftController
         return true;
     }
 
-    public void ToggleBrilliantSubmission(uint itemId, string itemName, int stage, int batchCount = 1)
+    public void ToggleBrilliantSubmission(
+        uint itemId,
+        string itemName,
+        int stage,
+        int batchCount = 1,
+        uint firstMaterial = 0,
+        uint secondMaterial = 0,
+        uint thirdMaterial = 0,
+        uint finalMaterial = 0)
     {
         if (this.brilliantSubmission.IsRunning)
         {
@@ -462,7 +473,11 @@ internal sealed class LaLaCraftController
             itemName,
             stage,
             this.achievementTracker.CurrentJobId,
-            batchCount);
+            batchCount,
+            firstMaterial,
+            secondMaterial,
+            thirdMaterial,
+            finalMaterial);
     }
 
     public void ToggleRepairTest()
@@ -787,6 +802,20 @@ internal sealed class LaLaCraftController
         }
     }
 
+    private bool EquipmentNeedsRepair()
+    {
+        foreach (ref readonly var item in this.gameInventory.GetInventoryItems(GameInventoryType.EquippedItems))
+        {
+            if (item.IsEmpty || item.Condition <= 0)
+                continue;
+
+            if (item.Condition < RepairConditionThreshold)
+                return true;
+        }
+
+        return false;
+    }
+
     private static unsafe int ReadSkybuildersScrips()
     {
         var manager = CurrencyManager.Instance();
@@ -837,12 +866,13 @@ internal sealed class LaLaCraftController
         this.mainReturnVnavStarted = false;
 
         // 先判断提交条件，满足时直接提交，不要求 Artisan 可用。
-        if (this.freeInventorySlots <= this.submitSlotThreshold)
+        if (this.freeInventorySlots < MinFreeInventorySlots)
         {
             this.mainCycleStartCount = this.productCount;
             this.mainCraftRequested = false;
             this.mainHasSubmitted = false;
             this.mainStopPending = false;
+            this.mainRepairAttempted = false;
             this.mainSubmissionOnly = false;
             this.mainRunning = true;
 
@@ -850,13 +880,13 @@ internal sealed class LaLaCraftController
             {
                 this.SetMainPhase(
                     MainPhase.Submit,
-                    $"背包空格 {this.freeInventorySlots} <= {this.submitSlotThreshold}，直接提交现有产品",
+                    $"背包空格 {this.freeInventorySlots} < {MinFreeInventorySlots}，直接提交现有产品",
                     300);
                 this.log.Information($"LaLaCraft: 主流程直接提交 {product.Name}");
             }
             else
             {
-                this.mainStatus = "背包空格已达阈值，但没有可提交产品";
+                this.mainStatus = "背包空格不足 3，但没有可提交产品";
                 this.mainRunning = false;
             }
 
@@ -898,6 +928,7 @@ internal sealed class LaLaCraftController
         this.mainRunning = false;
         this.mainPhase = MainPhase.Idle;
         this.mainStopPending = false;
+        this.mainRepairAttempted = false;
         this.mainSubmissionOnly = false;
         this.ResetCraftingIdleWatch();
         if (this.mainReturnVnavStarted)
@@ -1109,6 +1140,37 @@ internal sealed class LaLaCraftController
             return;
         }
 
+        if (this.repair.IsRunning)
+            return;
+
+        this.UpdateInventory();
+
+        if (this.EquipmentNeedsRepair())
+        {
+            if (this.mainRepairAttempted)
+            {
+                this.FailMain("修理后装备耐久仍低于 50%");
+                return;
+            }
+
+            this.mainRepairAttempted = true;
+            this.repair.Start();
+            this.mainStatus = "装备耐久低于 50%，自动修理";
+            this.nextMainActionAt = DateTime.UtcNow.AddMilliseconds(300);
+            return;
+        }
+
+        this.mainRepairAttempted = false;
+
+        if (this.freeInventorySlots < MinFreeInventorySlots)
+        {
+            this.SetMainPhase(
+                MainPhase.Submit,
+                $"背包空格 {this.freeInventorySlots} < {MinFreeInventorySlots}，提交全部后重新判断",
+                300);
+            return;
+        }
+
         if (!this.artisan.IsAvailable)
         {
             this.FailMain("Artisan 已卸载");
@@ -1162,13 +1224,13 @@ internal sealed class LaLaCraftController
             this.mainCraftProgressAt = DateTime.UtcNow;
         }
 
-        if (this.freeInventorySlots <= this.submitSlotThreshold)
+        if (this.freeInventorySlots < MinFreeInventorySlots)
         {
             this.artisan.SetStopRequest(true);
             this.mainCraftRequested = false;
             this.SetMainPhase(
                 MainPhase.WaitArtisanStop,
-                $"背包空格 {this.freeInventorySlots} <= {this.submitSlotThreshold}，正在停止 Artisan 以提交",
+                $"背包空格 {this.freeInventorySlots} < {MinFreeInventorySlots}，正在停止 Artisan 以提交",
                 100);
             return;
         }
@@ -1492,7 +1554,7 @@ internal sealed class LaLaCraftController
         this.mainCycleStartCount = this.productCount;
         this.mainHasSubmitted = false;
 
-        if (this.freeInventorySlots <= this.submitSlotThreshold && this.productCount > 0)
+        if (this.freeInventorySlots < MinFreeInventorySlots && this.productCount > 0)
         {
             this.SetMainPhase(
                 MainPhase.Submit,
