@@ -26,22 +26,23 @@
 
 ## 辉煌工具商店提交
 
-当前使用 Agent 路径（2026-12-05 第二次部件提交成功后验证）：
+当前使用 Agent 路径（2026-12-05 验证）：
 
 1. 启动时 `ExpansionInterop.Init(SigScanner.SearchBase, out _)`；
 2. `AgentCollectablesShop.Instance()->Data`；
-3. 设置分类 0 和对应阶段索引：
+3. **只选择列表最顶上一行**：
 
 ```text
-第一次 → 2
-第二次 → 1
-第三次 → 0
+SelectedCategoryIndex = 0
+SelectedItemIndex = 0
 ```
 
-4. `RebuildSubmitItemsQuiet()`；
-5. 确认 `SubmitItems.Count > 0`；
+4. 按顶行实际物品 ID 更新计数基准；
+5. `RebuildSubmitItemsQuiet()`（仅 SubmitItems 为空时）；
 6. `HandleEvent(values[15,0])`；
-7. 等待背包数量减少。
+7. 等待顶行物品数量减少。
+
+主流程的提交也复用这一逻辑，不再按第一次/第二次/第三次索引选行。
 
 禁止：从可见 List 找固定行号、`SelectItem` 代替提交、`GetItemLabel`、模拟鼠标/键盘输入、`FireCallback(close: true)`。
 

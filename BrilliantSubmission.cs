@@ -2,6 +2,7 @@ using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.Types;
 using Dalamud.Game.Inventory;
 using Dalamud.Plugin.Services;
+using FFXIVClientStructs.Expansion.FFXIV.Client.UI.Addon;
 using FFXIVClientStructs.Expansion.FFXIV.Client.UI.Agent;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.Game.Control;
@@ -49,6 +50,7 @@ internal sealed unsafe class BrilliantSubmission
     private int collectablesRowIndex = -1;
     private int exchangeRetryCount;
     private bool collectablesExchangeSent;
+    private bool agentSubmitIssued;
     private bool shopLayoutLogged;
 
     public BrilliantSubmission(
@@ -107,6 +109,7 @@ internal sealed unsafe class BrilliantSubmission
         this.collectablesRowIndex = -1;
         this.exchangeRetryCount = 0;
         this.collectablesExchangeSent = false;
+        this.agentSubmitIssued = false;
         this.shopLayoutLogged = false;
         this.Succeeded = false;
         this.IsRunning = true;
@@ -300,6 +303,13 @@ internal sealed unsafe class BrilliantSubmission
 
     private void DriveWaitShop()
     {
+        // 第三次提交后 Agent 可能先关闭窗口；先按背包数量确认成功。
+        if (this.CountItem(this.itemId) < this.itemCountBefore)
+        {
+            this.Finish();
+            return;
+        }
+
         var shop = this.GetAddon("ShopExchangeItem");
         if (shop is null)
         {
@@ -378,6 +388,16 @@ internal sealed unsafe class BrilliantSubmission
             return;
         }
 
+        if (this.agentSubmitIssued)
+        {
+            // Agent 事件只注入一次；重复注入会锁住交换窗口。
+            if (this.PhaseTimedOut(3))
+                this.Fail("Agent 提交未生效，已停止并关闭窗口");
+            else
+                this.nextActionAt = DateTime.UtcNow.AddMilliseconds(200);
+            return;
+        }
+
         if (this.PhaseTimedOut(3) && this.exchangeRetryCount < 2)
         {
             this.exchangeRetryCount++;
@@ -410,6 +430,7 @@ internal sealed unsafe class BrilliantSubmission
         this.collectablesRowIndex = -1;
         this.collectablesExchangeSent = false;
         this.exchangeRetryCount = 0;
+        this.agentSubmitIssued = false;
         this.SetPhase(
             Phase.WaitShop,
             $"已提交 {this.submittedCount}/{this.maxSubmissions}，继续提交",
@@ -565,20 +586,34 @@ internal sealed unsafe class BrilliantSubmission
             return false;
 
         var data = agent->Data;
-        var index = this.stage switch
+        ref var category = ref data->Categories[0];
+        if (category.ItemCount <= 0)
         {
-            1 => 2,
-            2 => 1,
-            3 => 0,
-            _ => -1,
-        };
-        if (index < 0)
-            return false;
+            this.Fail("Agent 分类没有可提交物品");
+            return true;
+        }
 
+        // 只选择列表最顶上一行，不再按物品 ID 匹配。
+        const int index = 0;
         data->SelectedCategoryIndex = 0;
         data->SelectedItemIndex = (byte)index;
+
+        // 主流程和测试都按实际顶行物品计数，避免阶段物品与顶行不一致时确认失败。
+        if (!this.agentSubmitIssued)
+        {
+            var topAgentId = category.Items[0].ItemID;
+            var topItemId = topAgentId >= 500000 ? topAgentId - 500000 : topAgentId;
+            if (topItemId > 0 && topItemId != this.itemId)
+            {
+                this.itemId = topItemId;
+                this.itemCountBefore = this.CountItem(topItemId);
+                this.log.Information(
+                    $"LaLaCraft: 顶行物品改为 {topItemId}，背包 {this.itemCountBefore} 个");
+            }
+        }
+
         this.log.Information(
-            $"LaLaCraft: Agent 选择阶段 {this.stage} 索引 {index}，提交项 {data->SubmitItems.Count}");
+            $"LaLaCraft: Agent 选择列表顶行索引 {index}，提交项 {data->SubmitItems.Count}");
 
         if (data->SubmitItems.Count == 0)
         {
@@ -616,123 +651,9 @@ internal sealed unsafe class BrilliantSubmission
         }
 
         this.collectablesExchangeSent = true;
+        this.agentSubmitIssued = true;
         this.SetPhase(Phase.Confirm, "已由 Agent 提交，等待数量变化", 150);
         return true;
-    }
-
-    private bool TrySelectCollectablesRow(AtkUnitBase* shop)
-    {
-        var displayIndex = this.stage switch
-        {
-            1 => 0,
-            3 => 1,
-            2 => 2,
-            _ => -1,
-        };
-
-        if (displayIndex < 0)
-            return false;
-
-        this.collectablesRowIndex = displayIndex;
-        this.collectablesExchangeSent = false;
-        if (!this.TrySelectCollectablesList(shop, displayIndex))
-        {
-            this.Fail("未找到收藏品左侧列表");
-            return true;
-        }
-
-        this.log.Information(
-            $"LaLaCraft: CollectablesShop 选择列表行 {displayIndex}，{this.itemName}");
-        this.collectablesExchangeSent = false;
-        this.SetPhase(Phase.Confirm, "已选择收藏品行，等待交换", 500);
-        return true;
-    }
-
-    private bool TrySelectCollectablesList(AtkUnitBase* shop, int displayIndex)
-    {
-        if (!shop->IsVisible || !shop->IsReady)
-            return false;
-
-        AtkComponentList* best = null;
-        var bestCount = int.MaxValue;
-        var uld = &shop->UldManager;
-        for (var i = 0; i < uld->NodeListCount; i++)
-        {
-            var node = uld->NodeList[i];
-            if (node == null)
-                continue;
-
-            var componentNode = node->GetAsAtkComponentNode();
-            if (componentNode == null || componentNode->Component == null)
-                continue;
-
-            if (componentNode->Component->GetComponentType() != ComponentType.List)
-                continue;
-
-            var list = (AtkComponentList*)componentNode->Component;
-            var count = list->ListLength;
-            this.log.Information(
-                $"LaLaCraft: CollectablesShop list node={list->OwnerNode->NodeId} count={count}");
-
-            if (count > displayIndex && count < bestCount)
-            {
-                best = list;
-                bestCount = count;
-            }
-        }
-
-        if (best == null)
-            return false;
-
-        best->DispatchItemEvent(displayIndex, AtkEventType.ListItemClick);
-        this.log.Information(
-            $"LaLaCraft: CollectablesShop DispatchItemEvent({displayIndex}, ListItemClick)");
-        return true;
-    }
-
-    private bool TryClickText(AtkUnitBase* addon, string text)
-    {
-        var uld = &addon->UldManager;
-        if (uld->NodeList == null)
-            return false;
-
-        for (var i = 0; i < uld->NodeListCount; i++)
-        {
-            var node = uld->NodeList[i];
-            if (node == null || node->Type != NodeType.Text)
-                continue;
-
-            var textNode = node->GetAsAtkTextNode();
-            if (textNode == null)
-                continue;
-
-            if (!textNode->NodeText.ToString().Contains(text, StringComparison.Ordinal))
-                continue;
-
-            for (var current = node; current != null; current = current->ParentNode)
-            {
-                if (current->AtkEventManager.Event == null)
-                    continue;
-
-                DispatchClick(addon, current);
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    private static unsafe void DispatchClick(AtkUnitBase* addon, AtkResNode* node)
-    {
-        var registered = node->AtkEventManager.Event;
-        if (registered == null)
-            return;
-
-        var evt = default(AtkEvent);
-        evt.Target = (AtkEventTarget*)node;
-        evt.Listener = (AtkEventListener*)addon;
-        var eventData = default(AtkEventData);
-        addon->ReceiveEvent(registered->State.EventType, (int)registered->Param, &evt, &eventData);
     }
 
     private AtkUnitBase* GetAddon(string name)
@@ -784,6 +705,8 @@ internal sealed unsafe class BrilliantSubmission
         this.Succeeded = false;
         this.Status = status;
         this.log.Warning($"LaLaCraft: 辉煌工具提交失败：{status}");
+        CloseAddon(this.GetAddon("CollectablesShop"));
+        CloseAddon(this.GetAddon("SelectYesno"));
     }
 
     private void StopMovement()

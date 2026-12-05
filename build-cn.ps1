@@ -121,6 +121,22 @@ using System.Reflection;
     $sources = Get-ChildItem -LiteralPath $projectDir -Filter "*.cs" -File |
         Select-Object -ExpandProperty FullName
 
+    # 崩溃门禁：这些调用已在文档中确认会导致 CLR/原生崩溃或窗口锁死。
+    $forbidden = @(
+        'DispatchItemEvent',
+        'GetItemLabel',
+        'mouse_event',
+        'SendInput',
+        'SetCursorPos(',
+        'ClientToScreen('
+    )
+    $forbiddenHits = $sources |
+        Select-String -Pattern $forbidden -SimpleMatch
+    if ($forbiddenHits) {
+        $forbiddenHits | ForEach-Object { Write-Host "禁用调用: $($_.Path):$($_.LineNumber): $($_.Line.Trim())" }
+        throw "构建失败：检测到文档禁止的崩溃/锁窗口调用"
+    }
+
     Push-Location $projectDir
     try {
         & dotnet exec $csc `

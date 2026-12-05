@@ -105,10 +105,10 @@ internal sealed class BrilliantFlow
 
         this.quickMode = true;
         this.quickMaxCrafts = Math.Max(1, maxCrafts);
-        this.stage = 2;
+        this.stage = 3;
         this.phase = Phase.CheckStage;
         this.nextActionAt = DateTime.UtcNow;
-        this.Status = $"测试启动：最多制作 {this.quickMaxCrafts} 个第二次部件并提交";
+        this.Status = $"测试启动：最多制作 {this.quickMaxCrafts} 个第三次部件并提交";
         this.log.Information($"LaLaCraft: {this.Status}");
     }
 
@@ -254,17 +254,17 @@ internal sealed class BrilliantFlow
             return;
         }
 
-        var availableMaterial = Count(this.items.SecondMaterialId);
+        var availableMaterial = Count(this.items.ThirdMaterialId);
         var craftCount = Math.Min(this.quickMaxCrafts, availableMaterial / MaterialPerComponent);
         if (craftCount <= 0)
         {
             this.Fail(
-                $"第二次加工素材不足：现有 {availableMaterial}，每件需要 {MaterialPerComponent} 个，无法制作测试部件");
+                $"第三次加工素材不足：现有 {availableMaterial}，每件需要 {MaterialPerComponent} 个，无法制作测试部件");
             return;
         }
 
         if (!this.controller.TryStartBrilliantCraft(
-                this.items.SecondRecipeId,
+                this.items.ThirdRecipeId,
                 craftCount,
                 out var craftError))
         {
@@ -272,13 +272,13 @@ internal sealed class BrilliantFlow
             return;
         }
 
-        this.craftBaseline = Count(this.items.SecondComponentId);
+        this.craftBaseline = Count(this.items.ThirdComponentId);
         this.craftTarget = this.craftBaseline + craftCount;
         this.phase = Phase.Crafting;
         this.phaseStartedAt = DateTime.UtcNow;
         this.nextActionAt = DateTime.UtcNow.AddMilliseconds(500);
         this.Status =
-            $"测试：制作 {craftCount} 个第二次部件（素材 {availableMaterial}）";
+            $"测试：制作 {craftCount} 个第三次部件（素材 {availableMaterial}）";
     }
 
     private void DriveCrafting()

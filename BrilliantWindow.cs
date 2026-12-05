@@ -129,66 +129,40 @@ internal sealed class BrilliantWindow : Window
             flowText = "第一次 → 第二次 → 第三次 → 最终素材 60";
         ImGui.TextWrapped(flowText);
 
-        if (!this.controller.IsBrilliantFlowRunning)
-        {
-            if (ImGui.Button("做5次并提交", new Vector2(120, 28)))
-                this.controller.ToggleBrilliantQuickTest(5);
-
-            ImGui.SameLine();
-            ImGui.TextDisabled("仅第二次部件：最多制作 5 个，然后提交最多 5 个");
-        }
-
         ImGui.Spacing();
 
-        var submitId = 0u;
-        var submitName = string.Empty;
-        var submitStage = 0;
-        if (c1 > 0)
-        {
-            submitId = items.FirstComponentId;
-            submitName = "第一次加工部件";
-            submitStage = 1;
-        }
-        else if (c2 > 0)
-        {
-            submitId = items.SecondComponentId;
-            submitName = "第二次加工部件";
-            submitStage = 2;
-        }
-        else if (c3 > 0)
-        {
-            submitId = items.ThirdComponentId;
-            submitName = "第三次加工部件";
-            submitStage = 3;
-        }
-
-        if (submitId == 0)
-        {
-            ImGui.TextDisabled("背包没有可提交的辉煌工具加工部件");
-            return;
-        }
+        var topComponentId = items.ThirdComponentId;
+        const string topComponentName = "第三次加工部件";
+        const int topComponentStage = 3;
 
         if (ImGui.Button(
-                this.controller.IsBrilliantSubmitting ? "取消提交" : "提交测试",
-                new Vector2(120, 32)))
+                this.controller.IsBrilliantSubmitting ? "取消测试" : "提交1次测试",
+                new Vector2(130, 32)))
         {
-            this.controller.ToggleBrilliantSubmission(submitId, submitName, submitStage, 1);
+            this.controller.ToggleBrilliantSubmission(
+                topComponentId,
+                topComponentName,
+                topComponentStage,
+                1);
         }
 
         ImGui.SameLine();
-
         if (ImGui.Button(
-                this.controller.IsBrilliantSubmitting ? "取消批量" : "提交5个",
-                new Vector2(120, 32)))
+                this.controller.IsBrilliantSubmitting ? "取消批量" : "提交5次",
+                new Vector2(130, 32)))
         {
-            this.controller.ToggleBrilliantSubmission(submitId, submitName, submitStage, 5);
+            this.controller.ToggleBrilliantSubmission(
+                topComponentId,
+                topComponentName,
+                topComponentStage,
+                5);
         }
 
         ImGui.SameLine();
         ImGui.TextWrapped(
             this.controller.IsBrilliantSubmitting
                 ? this.controller.BrilliantSubmissionStatus
-                : $"单次：{submitName} × 1；批量：× 5");
+                : "只提交列表最顶上一行");
     }
 
     private void DrawCompactCard(
