@@ -557,9 +557,9 @@ internal sealed unsafe class BrilliantSubmission
     {
         var displayIndex = this.stage switch
         {
-            3 => 0,
-            2 => 1,
-            1 => 2,
+            1 => 0,
+            3 => 1,
+            2 => 2,
             _ => -1,
         };
 
@@ -576,30 +576,37 @@ internal sealed unsafe class BrilliantSubmission
 
         this.log.Information(
             $"LaLaCraft: CollectablesShop 选择列表行 {displayIndex}，{this.itemName}");
+        this.collectablesExchangeSent = false;
         this.SetPhase(Phase.Confirm, "已选择收藏品行，等待交换", 500);
         return true;
     }
 
     private bool TrySelectCollectablesList(AtkUnitBase* shop, int displayIndex)
     {
-        var uld = &shop->UldManager;
-        if (uld->NodeList == null)
+        if (!shop->IsVisible || !shop->IsReady)
             return false;
 
         AtkComponentList* best = null;
         var bestCount = int.MaxValue;
+        var uld = &shop->UldManager;
         for (var i = 0; i < uld->NodeListCount; i++)
         {
             var node = uld->NodeList[i];
             if (node == null)
                 continue;
 
-            var list = node->GetAsAtkComponentList();
-            if (list == null)
+            var componentNode = node->GetAsAtkComponentNode();
+            if (componentNode == null || componentNode->Component == null)
                 continue;
 
-            var count = list->GetItemCount();
-            this.log.Information($"LaLaCraft: CollectablesShop list count={count}");
+            if (componentNode->Component->GetComponentType() != ComponentType.List)
+                continue;
+
+            var list = (AtkComponentList*)componentNode->Component;
+            var count = list->ListLength;
+            this.log.Information(
+                $"LaLaCraft: CollectablesShop list node={list->OwnerNode->NodeId} count={count}");
+
             if (count > displayIndex && count < bestCount)
             {
                 best = list;
@@ -610,10 +617,9 @@ internal sealed unsafe class BrilliantSubmission
         if (best == null)
             return false;
 
-        // 禁止在此读取 GetItemLabel 或调用 DispatchItemEvent：
-        // 前者会触发 CLR 0x12345679，后者会触发原生 0xC0000005。
-        // 正确路径只有 SelectItem + 点击“交换”按钮。
-        best->SelectItem(displayIndex, true);
+        best->DispatchItemEvent(displayIndex, AtkEventType.ListItemClick);
+        this.log.Information(
+            $"LaLaCraft: CollectablesShop DispatchItemEvent({displayIndex}, ListItemClick)");
         return true;
     }
 
