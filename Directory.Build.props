@@ -1,0 +1,16 @@
+<Project>
+  <!--
+    国服卫月（XIVLauncherCN）适配：
+    Dalamud.NET.Sdk 默认去 %APPDATA%\XIVLauncher\addon\Hooks\dev 找 Dalamud.dll。
+    国服通常只有 %APPDATA%\XIVLauncherCN，因此在这里自动把 DALAMUD_HOME 指过去。
+  -->
+  <PropertyGroup Condition="'$(DALAMUD_HOME)' == ''">
+    <_DalamudCnPath>$(appdata)\XIVLauncherCN\addon\Hooks\dev</_DalamudCnPath>
+    <DALAMUD_HOME Condition="Exists('$(_DalamudCnPath)\Dalamud.dll')">$(_DalamudCnPath)</DALAMUD_HOME>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(DALAMUD_HOME)' == ''">
+    <_DalamudCnAltPath>$(appdata)\XIVLauncherCN\Hooks\dev</_DalamudCnAltPath>
+    <DALAMUD_HOME Condition="Exists('$(_DalamudCnAltPath)\Dalamud.dll')">$(_DalamudCnAltPath)</DALAMUD_HOME>
+  </PropertyGroup>
+</Project>
